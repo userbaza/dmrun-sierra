@@ -8,6 +8,7 @@ param(
     [int]$Port = 8384
 )
 $ErrorActionPreference = 'Stop'
+$version = '0.4.0'
 $bin = Join-Path $PSScriptRoot 'bin'
 $logs = Join-Path $PSScriptRoot 'logs'
 if ($Server -notlike 'byond://*') { $Server = "byond://$Server" }
@@ -20,18 +21,21 @@ function Stop-WithHint([string]$Text) {
 $byond = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Dantom\BYOND' -ErrorAction SilentlyContinue).installpath
 if (-not $byond) { $byond = "${env:ProgramFiles(x86)}\BYOND" }
 $seeker = Join-Path $byond 'bin\dreamseeker.exe'
-$cauth = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'BYOND\cfg\cauth.txt'
+# Папку данных BYOND помнит сам, она не обязательно в «Документах»
+$folders = @((Get-ItemProperty 'HKCU:\Software\Dantom\BYOND' -Name userpath -ErrorAction SilentlyContinue).userpath, (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'BYOND'))
+$cauth = @($folders | Where-Object { $_ } | ForEach-Object { Join-Path $_ 'cfg\cauth.txt' } | Select-Object -Unique)
 
 if (-not (Test-Path $seeker)) { Stop-WithHint "Не найден Dream Seeker ($seeker). Установи BYOND 516 с https://www.byond.com/download/" }
-if (-not (Test-Path $cauth)) { Stop-WithHint "Нет файла $cauth. Войди в аккаунт в обычном BYOND, зайди им один раз на сервер и повтори." }
+if (-not ($cauth | Where-Object { Test-Path $_ })) { Stop-WithHint "Нет файла $($cauth -join ' или '). Войди в аккаунт в обычном BYOND, зайди им один раз на сервер и повтори." }
 if (-not (Test-Path "$env:SystemRoot\System32\vcruntime140_1.dll")) { Stop-WithHint 'Нужен Visual C++ x64: https://aka.ms/vs/17/release/vc_redist.x64.exe' }
 
 # Чужие DMRUN_* не должны влиять на вход
 Get-ChildItem Env: | Where-Object { $_.Name -like 'DMRUN_*' } | ForEach-Object { Remove-Item "Env:$($_.Name)" }
 $env:DMRUN_BYOND_SEEKER     = $seeker
-$env:DMRUN_BYOND_CAUTH_FILE = $cauth
+$env:DMRUN_BYOND_CAUTH_FILE = $cauth -join ';'
 $env:DMRUN_CACHE_DIR        = Join-Path $PSScriptRoot 'cache'
 New-Item -ItemType Directory -Force $logs | Out-Null
+Set-Content "$logs\version.txt" $version
 
 $bridgeArgs = @('bridge', $Server, '--auth', 'seeker', '--bind', '127.0.0.1', '--http', $Port)
 $bridge = Start-Process "$bin\dmrun.exe" -ArgumentList $bridgeArgs -WorkingDirectory $PSScriptRoot -PassThru -WindowStyle Hidden `
@@ -42,7 +46,7 @@ try {
         Get-Content "$logs\bridge.err" -Encoding UTF8 -ErrorAction SilentlyContinue
         Stop-WithHint "Мост не запустился. Если порт $Port занят, укажи другой: connect.cmd -Port 8390"
     }
-    Write-Host "Сервер: $Server"
+    Write-Host "dmrun для Сьерры $version. Сервер: $Server"
     Write-Host 'Открываю клиент. На несколько секунд появится и сам закроется Dream Seeker: это вход в BYOND.'
     Write-Host 'Закрой окно игры dmrun, и всё остановится.'
     Start-Process "$bin\dmrun-client.exe" -WorkingDirectory $PSScriptRoot -Wait `

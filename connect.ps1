@@ -8,7 +8,7 @@ param(
     [int]$Port = 8384
 )
 $ErrorActionPreference = 'Stop'
-$version = '0.4.0'
+$version = '0.5.0'
 $bin = Join-Path $PSScriptRoot 'bin'
 $logs = Join-Path $PSScriptRoot 'logs'
 if ($Server -notlike 'byond://*') { $Server = "byond://$Server" }
